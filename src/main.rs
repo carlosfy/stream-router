@@ -4,7 +4,15 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::Sender;
 
-struct StreamChunk(i32);
+struct StreamChunk {
+    value: i32,
+}
+
+#[derive(Debug)]
+struct IdentifiedStreamChunk {
+    id: i32,
+    value: i32,
+}
 
 #[tokio::main]
 async fn main() {
@@ -17,8 +25,6 @@ async fn main() {
     let mut receivers_by_priority: VecDeque<Receiver<StreamChunk>> =
         VecDeque::with_capacity(concurrent_connections);
 
-    let (output_sender, output_receiver) = mpsc::channel::<StreamChunk>(1);
-
     for _ in 0..concurrent_connections {
         let (tx, rx) = mpsc::channel::<StreamChunk>(100);
 
@@ -26,27 +32,56 @@ async fn main() {
         senders.push(tx);
     }
 
-    tokio::select! {
-        biased;
+    // TODO: Join and wait
+    // Send 10 StreamChunks to each receiver.
+    for sender in senders.into_iter() {
+        let _ = tokio::spawn(async move {
+            for i in 0..10 {
+                let value = i;
+                let chunk = StreamChunk { value };
 
-
-        stream_chunk = receivers_by_priority.get_mut(0).unwrap().recv() => {
-            let stream_chunk = stream_chunk.unwrap(); // Always exists because the number of receivers doesn't change.
-
-            // Set the priority of the receiver to the lowest.
-            // Remove receiver by index
-
-            // Add receiver to the back of the VecDequels
-
-            // Forward chunk.
-            if let Err(e) = output_sender.send(stream_chunk).await {}
-
-        }
-
-         else => {}
+                if let Err(e) = sender.send(chunk).await {
+                    break;
+                }
+            }
+        });
     }
 
-    // TODO: Send 10 StreamChunks to each receiver.
+    let (output_sender, mut output_receiver) = mpsc::channel::<IdentifiedStreamChunk>(1);
 
-    // TODO: Check that the output stream is 1, 1, .., 1, 2, 2, .., 2, .., n, n, .., n.
+    // Check that the output stream is 1, 1, .., 1, 2, 2, .., 2, .., n, n, .., n.
+    tokio::spawn(async move {
+        while let Some(chunk) = output_receiver.recv().await {
+            println!("{:?}", chunk);
+        }
+    });
+
+    loop {
+        tokio::select! {
+            biased;
+
+
+            stream_chunk = receivers_by_priority.get_mut(0).unwrap().recv() => {
+
+                // Set the priority of the receiver to the lowest.
+                // Remove receiver by index
+                let processed_receiver = receivers_by_priority.remove(0).unwrap();
+
+                // Add receiver to the back of the VecDequels
+                receivers_by_priority.push_back(processed_receiver);
+
+
+                // Forward chunk.
+                if let Some(StreamChunk{value}) = stream_chunk {
+                    let identified_chunk = IdentifiedStreamChunk { id: 0, value };
+
+                    if let Err(e) = output_sender.send(identified_chunk).await {}
+                };
+
+
+            }
+
+             else => {}
+        }
+    }
 }
