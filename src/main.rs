@@ -129,7 +129,8 @@ async fn main() {
         let (first_part, receivers_slice) = receivers_slice.split_at_mut(1);
         let receiver_3 = &mut first_part[0];
 
-        let receiver_4 = &mut receivers_slice[0];
+        let (first_part, receivers_slice) = receivers_slice.split_at_mut(1);
+        let receiver_4 = &mut first_part[0];
 
         tokio::select! {
             biased;
