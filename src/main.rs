@@ -50,11 +50,6 @@ macro_rules! process_n_receivers {
 }
 
 #[derive(Debug)]
-struct StreamChunk {
-    value: i32,
-}
-
-#[derive(Debug)]
 struct IdentifiedStreamChunk {
     stream_id: i32,
     value: i32,
@@ -62,7 +57,7 @@ struct IdentifiedStreamChunk {
 
 // TODO: Add procedural macro to update this.
 // Change process_n_receivers macro call if change.
-const MAX_CONCURRENT_CONNECTIONS: usize = 2;
+const MAX_CONCURRENT_CONNECTIONS: usize = 4;
 
 #[tokio::main]
 async fn main() {
@@ -125,10 +120,16 @@ async fn main() {
         let receivers_slice = receivers_by_priority.make_contiguous();
 
         // We split the slice so we can borrow mut separate objects
-        let (first_part, second_part) = receivers_slice.split_at_mut(1);
-
+        let (first_part, receivers_slice) = receivers_slice.split_at_mut(1);
         let receiver_1 = &mut first_part[0];
-        let receiver_2 = &mut second_part[0];
+
+        let (first_part, receivers_slice) = receivers_slice.split_at_mut(1);
+        let receiver_2 = &mut first_part[0];
+
+        let (first_part, receivers_slice) = receivers_slice.split_at_mut(1);
+        let receiver_3 = &mut first_part[0];
+
+        let receiver_4 = &mut receivers_slice[0];
 
         tokio::select! {
             biased;
@@ -137,8 +138,6 @@ async fn main() {
 
                     // Forward chunk.
                     if let Some( identified_chunk ) = stream_chunk {
-
-
                         // Set the priority of the receiver to the lowest.
                         // Remove receiver by index
                         let processed_receiver = receivers_by_priority.remove(0).unwrap();
@@ -157,7 +156,6 @@ async fn main() {
                 }
 
                 stream_chunk = receiver_2.recv() => {
-
                     // Set the priority of the receiver to the lowest.
                     // Remove receiver by index
                     let processed_receiver = receivers_by_priority.remove(1).unwrap();
@@ -179,6 +177,49 @@ async fn main() {
                     }
                 }
 
+                stream_chunk = receiver_3.recv() => {
+                    // Set the priority of the receiver to the lowest.
+                    // Remove receiver by index
+                    let processed_receiver = receivers_by_priority.remove(2).unwrap();
+
+                    // Add receiver to the back of the VecDequels
+                    receivers_by_priority.push_back(processed_receiver);
+
+
+                    // Forward chunk.
+                    if let Some(identified_chunk) = stream_chunk {
+
+                        if let Err(e) = output_sender.send(identified_chunk).await {
+                            println!{"Error sending stream {:?}", e};
+                            return;
+                        }
+                    }
+                    else {
+                        closed_channels += 1
+                    }
+                }
+
+                stream_chunk = receiver_4.recv() => {
+                    // Set the priority of the receiver to the lowest.
+                    // Remove receiver by index
+                    let processed_receiver = receivers_by_priority.remove(2).unwrap();
+
+                    // Add receiver to the back of the VecDequels
+                    receivers_by_priority.push_back(processed_receiver);
+
+
+                    // Forward chunk.
+                    if let Some(identified_chunk) = stream_chunk {
+
+                        if let Err(e) = output_sender.send(identified_chunk).await {
+                            println!{"Error sending stream {:?}", e};
+                            return;
+                        }
+                    }
+                    else {
+                        closed_channels += 1
+                    }
+                }
 
             else => {}
         }
