@@ -35,7 +35,6 @@ macro_rules! process_n_receivers {
                         // Add receiver to the back of the VecDequels
                         $receivers_by_priority.push_back(processed_receiver);
 
-
                         if let Err(e) = $output_sender.send(identified_chunk).await {
                             println!{"Error sending stream {:?}", e};
                             return;
@@ -62,8 +61,15 @@ struct IdentifiedStreamChunk {
 // Change process_n_receivers macro call if change.
 const MAX_CONCURRENT_CONNECTIONS: usize = 4;
 
+/// THe goal of this script is to demostrate how to create a extremely fair stream-router.
+/// Which means, ensure that stream that has just be polled, has the lowest priority in the poll.
+///
+/// The requirements are:
+/// 1. No busy waiting
+/// 2. No stream waits more than a full round before being polled.
 #[tokio::main]
 async fn main() {
+    // We create some sender-receiver pairs, the gaol is to merge the receivers.
     let mut senders: Vec<Sender<IdentifiedStreamChunk>> =
         Vec::with_capacity(MAX_CONCURRENT_CONNECTIONS);
     let mut receivers_by_priority: VecDeque<Receiver<IdentifiedStreamChunk>> =
@@ -76,7 +82,7 @@ async fn main() {
         senders.push(sender.clone());
     }
 
-    // Send 10 StreamChunks to each receiver.
+    // Send 10 IdentifiedStreamChunk to each receiver.
     for (stream_id, sender) in senders.into_iter().enumerate() {
         let sender = sender.clone(); // Clone the sender.
         let _ = tokio::spawn(async move {
@@ -96,25 +102,27 @@ async fn main() {
         });
     }
 
-    let (output_sender, mut output_receiver) = mpsc::channel::<IdentifiedStreamChunk>(1);
+    // The streams will be merged here
+    let (merged_stream_sender, mut merged_stream_receiver) =
+        mpsc::channel::<IdentifiedStreamChunk>(1);
 
     // Check that the output stream is 1, 1, .., 1, 2, 2, .., 2, .., n, n, .., n.
     tokio::spawn(async move {
-        while let Some(chunk) = output_receiver.recv().await {
+        while let Some(chunk) = merged_stream_receiver.recv().await {
             println!("{:?}", chunk);
         }
     });
 
     let mut closed_channels = 0;
-    loop {
+    'listening_on_receivers: loop {
         if closed_channels >= MAX_CONCURRENT_CONNECTIONS {
             println!("All receivers have been closed. Exiting main loop.");
-            break;
+            break 'listening_on_receivers;
         }
 
         process_n_receivers!(
             receivers_by_priority,
-            output_sender,
+            merged_stream_sender,
             closed_channels,
             [0, 1, 2, 3]
         );
