@@ -61,7 +61,7 @@ struct IdentifiedStreamChunk {
 // Change process_n_receivers macro call if change.
 const MAX_CONCURRENT_CONNECTIONS: usize = 4;
 
-/// THe goal of this script is to demostrate how to create a extremely fair stream-router.
+/// The goal of this script is to demostrate how to create a extremely fair stream-router.
 /// Which means, ensure that stream that has just be polled, has the lowest priority in the poll.
 ///
 /// The requirements are:
@@ -117,7 +117,7 @@ async fn main() {
     'listening_on_receivers: loop {
         if closed_channels >= MAX_CONCURRENT_CONNECTIONS {
             println!("All receivers have been closed. Exiting main loop.");
-            break 'listening_on_receivers;
+            break;
         }
 
         process_n_receivers!(
